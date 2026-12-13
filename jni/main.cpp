@@ -2,76 +2,81 @@
 #include <android/log.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <sys/mman.h>
 #include <cstring>
 #include <cmath>
 #include <algorithm>
 #include <unordered_map>
 #include <string>
-#include "Dobby/dobby.h"
 
 #define LOG_TAG "PW20_MOD"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 
-// ============================================================================
-// 1. OFFSETS EXACTOS DE DUMP.CS (POWER WARRIORS 20.0 - ARMEABI-V7A)
-// ============================================================================
+void InlineHookARM32(void* target, void* hook, void** orig) {
+    uintptr_t addr = reinterpret_cast<uintptr_t>(target);
+    bool isThumb = (addr & 1) != 0;
+    uintptr_t realAddr = addr & ~1;
+
+    size_t pageSize = sysconf(_SC_PAGESIZE);
+    uintptr_t pageStart = realAddr & ~(pageSize - 1);
+    mprotect(reinterpret_cast<void*>(pageStart), pageSize * 2, PROT_READ | PROT_WRITE | PROT_EXEC);
+
+    uint8_t* trampoline = static_cast<uint8_t*>(
+        mmap(nullptr, 64, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
+    );
+
+    if (isThumb) {
+        memcpy(trampoline, reinterpret_cast<void*>(realAddr), 8);
+        uint16_t* tr = reinterpret_cast<uint16_t*>(trampoline + 8);
+        tr[0] = 0xF8DF; tr[1] = 0xF000;
+        *reinterpret_cast<uint32_t*>(trampoline + 12) = (realAddr + 8) | 1;
+        *orig = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(trampoline) | 1);
+
+        uint16_t* dst = reinterpret_cast<uint16_t*>(realAddr);
+        dst[0] = 0xF8DF; dst[1] = 0xF000;
+        *reinterpret_cast<uint32_t*>(realAddr + 4) = reinterpret_cast<uintptr_t>(hook);
+    } else {
+        memcpy(trampoline, reinterpret_cast<void*>(realAddr), 8);
+        uint32_t* tr = reinterpret_cast<uint32_t*>(trampoline + 8);
+        tr[0] = 0xE51FF004;
+        tr[1] = realAddr + 8;
+        *orig = trampoline;
+
+        uint32_t* dst = reinterpret_cast<uint32_t*>(realAddr);
+        dst[0] = 0xE51FF004;
+        dst[1] = reinterpret_cast<uintptr_t>(hook);
+    }
+
+    __builtin___clear_cache(reinterpret_cast<char*>(realAddr), reinterpret_cast<char*>(realAddr + 16));
+    __builtin___clear_cache(reinterpret_cast<char*>(trampoline), reinterpret_cast<char*>(trampoline + 32));
+}
+
 namespace RVA {
-    constexpr uintptr_t Player_Start                 = 0x59FD74;
-    constexpr uintptr_t Player_Update                = 0x5A099C;
-    constexpr uintptr_t Player_HandleBars            = 0x5A1804;
-    constexpr uintptr_t Player_HandleEvade           = 0x5A44F4;
-    constexpr uintptr_t Player_ReduceKi              = 0x5A5014;
-    constexpr uintptr_t Player_StartDash             = 0x5A5114;
-    constexpr uintptr_t Player_Detransform           = 0x5A5C3C;
-    constexpr uintptr_t Player_GuardHit              = 0x5AD4D0;
-    constexpr uintptr_t Player_PlayerHit             = 0x5AE64C;
-    constexpr uintptr_t Player_ModifyHealth          = 0x5B17F8;
-    constexpr uintptr_t Player_StartStun             = 0x599620;
-    constexpr uintptr_t Player_KillPlayer            = 0x5AC844;
-    constexpr uintptr_t Battle_TransformCharacter    = 0xB39EFC;
-    constexpr uintptr_t Battle_CharacterDied         = 0xB37788;
-    constexpr uintptr_t Battle_SetStats              = 0xB2E770;
+    constexpr uintptr_t Player_Update             = 0x5A099C;
+    constexpr uintptr_t Player_ReduceKi           = 0x5A5014;
+    constexpr uintptr_t Player_StartDash          = 0x5A5114;
+    constexpr uintptr_t Player_ModifyHealth       = 0x5B17F8;
+    constexpr uintptr_t Player_StartStun          = 0x599620;
+    constexpr uintptr_t Battle_TransformCharacter = 0xB39EFC;
 }
 
 namespace Offsets {
-    // PlayerController Fields
-    constexpr uintptr_t fullSpecialDamage         = 0x4C;
-    constexpr uintptr_t usesKi                    = 0x6D;
-    constexpr uintptr_t energyCost                = 0x78;
-    constexpr uintptr_t speed                     = 0x7C;
-    constexpr uintptr_t specialMiddleDamage       = 0x80;
-    constexpr uintptr_t totalHealth               = 0x90;
-    constexpr uintptr_t totalKi                   = 0x94;
-    constexpr uintptr_t health                    = 0x98;
-    constexpr uintptr_t ki                        = 0x9C;
-    constexpr uintptr_t attackDamage              = 0xA0;
-    constexpr uintptr_t energyDamage              = 0xA4;
-    constexpr uintptr_t specialDamage             = 0xA8;
-    constexpr uintptr_t dashAttackMult            = 0xAC;
-    constexpr uintptr_t dashEnergyMult            = 0xB0;
-    constexpr uintptr_t dashSpecialMult           = 0xB4;
-    constexpr uintptr_t strongAttackDamage        = 0xB8;
-    constexpr uintptr_t rushAttackDamage          = 0xBC;
-    constexpr uintptr_t strongEnergyDamage        = 0xC0;
-    constexpr uintptr_t humanPlayer               = 0xC4;
-    constexpr uintptr_t giant                     = 0x1CD;
-    constexpr uintptr_t guardAbsorbAll            = 0x1DC;
-    constexpr uintptr_t defenseIncreasePercent    = 0x1E4;
-    constexpr uintptr_t dead                      = 0x181;
-    constexpr uintptr_t superArmor                = 0x194;
-    constexpr uintptr_t detransformationUnlocked  = 0x19F;
-    constexpr uintptr_t dashing                   = 0x2B0;
-    constexpr uintptr_t invincible                = 0x2B3;
-    constexpr uintptr_t originalSpeed             = 0x2D4;
-
-    // BattleSceneManager Fields
-    constexpr uintptr_t playerHealthBarImage      = 0x110;
-    constexpr uintptr_t enemyHealthBarImage       = 0x120;
+    constexpr uintptr_t fullSpecialDamage = 0x4C;
+    constexpr uintptr_t speed             = 0x7C;
+    constexpr uintptr_t totalHealth       = 0x90;
+    constexpr uintptr_t totalKi           = 0x94;
+    constexpr uintptr_t health            = 0x98;
+    constexpr uintptr_t ki                = 0x9C;
+    constexpr uintptr_t attackDamage      = 0xA0;
+    constexpr uintptr_t energyDamage      = 0xA4;
+    constexpr uintptr_t specialDamage     = 0xA8;
+    constexpr uintptr_t dashAttackMult    = 0xAC;
+    constexpr uintptr_t dashEnergyMult    = 0xB0;
+    constexpr uintptr_t dashSpecialMult   = 0xB4;
+    constexpr uintptr_t superArmor        = 0x194;
+    constexpr uintptr_t originalSpeed     = 0x2D4;
 }
 
-// ============================================================================
-// 2. HELPERS DE MEMORIA Y LECTURA DE STRINGS IL2CPP
-// ============================================================================
 template<typename T>
 T Read(void* inst, uintptr_t off) {
     return *reinterpret_cast<T*>(reinterpret_cast<uintptr_t>(inst) + off);
@@ -94,35 +99,21 @@ std::string ReadIl2CppString(void* strPtr) {
     }
     return res;
 }
-
-// ============================================================================
-// 3. TABLA MAESTRA DE PODER Y ESTADOS DINÁMICOS POR PERSONAJE
-// ============================================================================
 constexpr float RESISTENCIA_GLOBAL = 1.5f;
 
 struct FighterState {
     std::string nombreForma = "Base";
     float multBase = 3.0f;
     float multActual = 3.0f;
-    float multExtra = 1.0f;
-
-    // Timers y Contadores
-    float timerEstado = 0.0f;         // Fusión, Ira, Meditación, Sobrecarga 35s, Buutenks
-    float timerQuietud = 0.0f;        // Meditación Goku UI (15s) / Guardia Supervivencia Gohan (5s)
+    float timerEstado = 0.0f;
     float timerEsquive = 0.0f;
-    float timerVulnerable = 0.0f;     // Maestro Roshi (7s / 21s)
-    float timerSinGolpes = 0.0f;      // Regeneración Majin (3s)
-    float timerDash = 0.0f;           // 0.5s post-dash
-
+    float timerSinGolpes = 0.0f;
+    float timerDash = 0.0f;
     int esquivesMax = 0;
     int esquivesRestantes = 0;
     float cooldownEsquive = 20.0f;
-
     int golpesSeguidos = 0;
-    int superRecibidos = 0;
-    int bajasZombie = 0;
 
-    // Flags de Facción / Personaje
     bool esMajin = false;
     bool esAndroide = false;
     bool esZombie = false;
@@ -134,11 +125,8 @@ struct FighterState {
     bool esBrolyZ = false;
     bool esBrolySuper = false;
     bool esKrilin = false;
-    bool esKrilinMusculoso = false;
     bool esRoshi = false;
-    bool ataqueCortante = false;
 
-    // Estados Especiales Activos
     bool endurecimientoActivo = false;
     bool voluntadSupervivencia = false;
     bool iraEquipoActiva = false;
@@ -146,7 +134,6 @@ struct FighterState {
     bool meditacionActiva = false;
     bool frenesiHakai = false;
     bool sobrecargaFinal35s = false;
-    bool caminoMaestriaActivo = false;
 };
 
 std::unordered_map<void*, FighterState> g_Fighters;
@@ -156,11 +143,6 @@ void ConfigurarPersonajePorNombre(FighterState& st, const std::string& rawName) 
     st.nombreForma = rawName;
     std::string n = rawName;
     for (auto& c : n) c = tolower(c);
-
-    // Reset de flags de forma
-    st.ataqueCortante = (n.find("trunks") != std::string::npos || n.find("janemba") != std::string::npos ||
-                         n.find("zamasu") != std::string::npos || n.find("rose") != std::string::npos ||
-                         n.find("tapion") != std::string::npos || n.find("yajirobe") != std::string::npos);
 
     st.esMajin = (n.find("buu") != std::string::npos || n.find("boo") != std::string::npos || n.find("uub") != std::string::npos);
     st.esAndroide = (n.find("android") != std::string::npos || n.find("17") != std::string::npos ||
@@ -179,7 +161,6 @@ void ConfigurarPersonajePorNombre(FighterState& st, const std::string& rawName) 
     st.esKrilin = (n.find("krillin") != std::string::npos || n.find("krilin") != std::string::npos);
     st.esRoshi = (n.find("roshi") != std::string::npos);
 
-    // Asignación Directa por Fase (Prioridad Top General)
     if (n.find("gogeta") != std::string::npos && n.find("kaioken") != std::string::npos) { st.multBase = 2100.0f; st.timerEstado = 120.0f; }
     else if (n.find("gogeta") != std::string::npos || n.find("vegetto") != std::string::npos || n.find("vegito") != std::string::npos) {
         if (n.find("rose") != std::string::npos) st.multBase = 1350.0f;
@@ -206,6 +187,7 @@ void ConfigurarPersonajePorNombre(FighterState& st, const std::string& rawName) 
         else st.multBase = 24.0f;
     }
     else if (st.esBills) {
+        st.multBase = 900.0f;
         st.esquivesMax = 3; st.esquivesRestantes = 3; st.cooldownEsquive = 29.0f;
     }
     else if (n.find("black") != std::string::npos && n.find("frieza") != std::string::npos) st.multBase = 880.0f;
@@ -250,11 +232,6 @@ void ConfigurarPersonajePorNombre(FighterState& st, const std::string& rawName) 
 
     st.multActual = st.multBase;
 }
-
-// ============================================================================
-// 4. HOOKS DE COMBATE (PLAYERCONTROLLER Y BATTLESCENEMANAGER)
-// ============================================================================
-
 void (*orig_StartStun)(void* instance, float time);
 void hook_StartStun(void* instance, float time) {
     return;
@@ -277,25 +254,17 @@ void hook_ReduceKi(void* instance, float amount) {
     if (!instance) return;
     FighterState& st = g_Fighters[instance];
 
-    if (st.esAndroide || st.esZombie || st.sobrecargaFinal35s) {
-        return;
-    }
+    if (st.esAndroide || st.esZombie || st.sobrecargaFinal35s) return;
 
     float multCosto = 1.0f;
     std::string n = st.nombreForma;
     for (auto& c : n) c = tolower(c);
 
-    if (n.find("base") != std::string::npos || n.find("mystic") != std::string::npos || n.find("ultimate") != std::string::npos) {
-        multCosto = 0.5f;
-    } else if (n.find("ssg") != std::string::npos) {
-        multCosto = 0.666f;
-    } else if (n.find("ssj3") != std::string::npos) {
-        multCosto = 1.2f;
-    } else if (n.find("super trunks") != std::string::npos) {
-        multCosto = 1.4f;
-    } else if (st.esBills) {
-        multCosto = 1.5f;
-    }
+    if (n.find("base") != std::string::npos || n.find("mystic") != std::string::npos || n.find("ultimate") != std::string::npos) multCosto = 0.5f;
+    else if (n.find("ssg") != std::string::npos) multCosto = 0.666f;
+    else if (n.find("ssj3") != std::string::npos) multCosto = 1.2f;
+    else if (n.find("super trunks") != std::string::npos) multCosto = 1.4f;
+    else if (st.esBills) multCosto = 1.5f;
 
     orig_ReduceKi(instance, amount * multCosto);
 }
@@ -396,7 +365,6 @@ void hook_ModifyHealth(void* instance, float amount) {
 
     if (amount < 0.0f) {
         st.timerSinGolpes = 0.0f;
-
         if (st.esquivesRestantes > 0) {
             st.esquivesRestantes--;
             return;
@@ -433,9 +401,6 @@ void hook_TransformCharacter(void* instance, void* characterGO, void* transformN
     }
 }
 
-// ============================================================================
-// 5. HILO PRINCIPAL DE INYECCIÓN
-// ============================================================================
 uintptr_t FindLibBase(const char* name) {
     FILE* fp = fopen("/proc/self/maps", "r");
     if (!fp) return 0;
@@ -457,20 +422,18 @@ void* MainThread(void*) {
     }
     LOGI("PW20 Mod activado. Base libil2cpp.so: 0x%x", g_Il2CppBase);
 
-    DobbyHook((void*)(g_Il2CppBase + RVA::Player_Update), (void*)hook_Update, (void**)&orig_Update);
-    DobbyHook((void*)(g_Il2CppBase + RVA::Player_ModifyHealth), (void*)hook_ModifyHealth, (void**)&orig_ModifyHealth);
-    DobbyHook((void*)(g_Il2CppBase + RVA::Player_ReduceKi), (void*)hook_ReduceKi, (void**)&orig_ReduceKi);
-    DobbyHook((void*)(g_Il2CppBase + RVA::Player_StartDash), (void*)hook_StartDash, (void**)&orig_StartDash);
-    DobbyHook((void*)(g_Il2CppBase + RVA::Player_StartStun), (void*)hook_StartStun, (void**)&orig_StartStun);
-    DobbyHook((void*)(g_Il2CppBase + RVA::Battle_TransformCharacter), (void*)hook_TransformCharacter, (void**)&orig_TransformCharacter);
+    InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_Update), (void*)hook_Update, (void**)&orig_Update);
+    InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_ModifyHealth), (void*)hook_ModifyHealth, (void**)&orig_ModifyHealth);
+    InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_ReduceKi), (void*)hook_ReduceKi, (void**)&orig_ReduceKi);
+    InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_StartDash), (void*)hook_StartDash, (void**)&orig_StartDash);
+    InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_StartStun), (void*)hook_StartStun, (void**)&orig_StartStun);
+    InlineHookARM32((void*)(g_Il2CppBase + RVA::Battle_TransformCharacter), (void*)hook_TransformCharacter, (void**)&orig_TransformCharacter);
 
     return nullptr;
 }
 
-__attribute__((constructor))
+extern "C" __attribute__((constructor))
 void InitMod() {
     pthread_t t;
     pthread_create(&t, nullptr, MainThread, nullptr);
 }
-
-        st.multBase = 900.0f;
