@@ -13,20 +13,11 @@ jobs:
       - name: Descargar codigo
         uses: actions/checkout@v4
 
-      - name: Descargar y compilar Dobby (ARMv7)
+      - name: Descargar Substrate ARMv7
         run: |
-          mkdir -p jni/Dobby
-          git clone --depth 1 https://github.com/jmpews/Dobby.git dobby_src
-          mkdir -p dobby_build && cd dobby_build
-          cmake ../dobby_src \
-            -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
-            -DANDROID_ABI=armeabi-v7a \
-            -DANDROID_PLATFORM=android-21 \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DDOBBY_GENERATE_SHARED=OFF
-          make -j4
-          cp libdobby.a ../jni/Dobby/
-          cp ../dobby_src/include/dobby.h ../jni/Dobby/
+          mkdir -p jni/Substrate
+          git clone --depth 1 https://github.com sub_src || git clone --depth 1 https://github.com sub_src
+          find sub_src -name "*.cpp" -o -name "*.h" -o -name "*.hpp" | grep -iE "substrate|buffer" | xargs -I {} cp {} jni/Substrate/
 
       - name: Compilar libpw20mod.so con NDK
         run: |
