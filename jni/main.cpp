@@ -5,6 +5,7 @@
 #include <sys/mman.h>
 #include <cstring>
 #include <cmath>
+#include <cstdio>
 #include <algorithm>
 #include <unordered_map>
 #include <string>
@@ -52,12 +53,15 @@ void InlineHookARM32(void* target, void* hook, void** orig) {
 }
 
 namespace RVA {
-    constexpr uintptr_t Player_Update             = 0x5A099C;
-    constexpr uintptr_t Player_ReduceKi           = 0x5A5014;
-    constexpr uintptr_t Player_StartDash          = 0x5A5114;
-    constexpr uintptr_t Player_ModifyHealth       = 0x5B17F8;
-    constexpr uintptr_t Player_StartStun          = 0x599620;
-    constexpr uintptr_t Battle_TransformCharacter = 0xB39EFC;
+    constexpr uintptr_t Player_Start                 = 0x59FD74;
+    constexpr uintptr_t Player_Update                = 0x5A099C;
+    constexpr uintptr_t Player_ReduceKi              = 0x5A5014;
+    constexpr uintptr_t Player_StartDash             = 0x5A5114;
+    constexpr uintptr_t Player_ModifyHealth          = 0x5B17F8;
+    constexpr uintptr_t Player_StartStun             = 0x599620;
+    constexpr uintptr_t Battle_TransformCharacter    = 0xB39EFC;
+    constexpr uintptr_t Object_GetName               = 0x11A4D80;
+    constexpr uintptr_t Component_GetGameObject      = 0x119C7C8;
 }
 
 namespace Offsets {
@@ -73,6 +77,7 @@ namespace Offsets {
     constexpr uintptr_t dashAttackMult    = 0xAC;
     constexpr uintptr_t dashEnergyMult    = 0xB0;
     constexpr uintptr_t dashSpecialMult   = 0xB4;
+    constexpr uintptr_t humanPlayer       = 0xC4;
     constexpr uintptr_t superArmor        = 0x194;
     constexpr uintptr_t originalSpeed     = 0x2D4;
 }
@@ -105,7 +110,6 @@ struct FighterState {
     std::string nombreForma = "Base";
     float multBase = 3.0f;
     float multActual = 3.0f;
-    float timerEstado = 0.0f;
     float timerEsquive = 0.0f;
     float timerSinGolpes = 0.0f;
     float timerDash = 0.0f;
@@ -119,7 +123,6 @@ struct FighterState {
     bool esZombie = false;
     bool esAngel = false;
     bool esBills = false;
-    bool esGoku = false;
     bool esVegeta = false;
     bool esGohan = false;
     bool esBrolyZ = false;
@@ -153,7 +156,6 @@ void ConfigurarPersonajePorNombre(FighterState& st, const std::string& rawName) 
                   n.find("daishinkan") != std::string::npos || n.find("marcarita") != std::string::npos ||
                   n.find("cus") != std::string::npos || n.find("korn") != std::string::npos || n.find("merus") != std::string::npos);
     st.esBills = (n.find("beerus") != std::string::npos || n.find("bills") != std::string::npos);
-    st.esGoku = (n.find("goku") != std::string::npos);
     st.esVegeta = (n.find("vegeta") != std::string::npos);
     st.esGohan = (n.find("gohan") != std::string::npos);
     st.esBrolyZ = (n.find("broly") != std::string::npos && n.find("super") == std::string::npos && n.find("ssj4") == std::string::npos);
@@ -161,17 +163,16 @@ void ConfigurarPersonajePorNombre(FighterState& st, const std::string& rawName) 
     st.esKrilin = (n.find("krillin") != std::string::npos || n.find("krilin") != std::string::npos);
     st.esRoshi = (n.find("roshi") != std::string::npos);
 
-    if (n.find("gogeta") != std::string::npos && n.find("kaioken") != std::string::npos) { st.multBase = 2100.0f; st.timerEstado = 120.0f; }
+    if (n.find("gogeta") != std::string::npos && n.find("kaioken") != std::string::npos) st.multBase = 2100.0f;
     else if (n.find("gogeta") != std::string::npos || n.find("vegetto") != std::string::npos || n.find("vegito") != std::string::npos) {
         if (n.find("rose") != std::string::npos) st.multBase = 1350.0f;
         else if (n.find("ssb") != std::string::npos || n.find("ssj4") != std::string::npos) st.multBase = 1500.0f;
         else st.multBase = 450.0f;
-        st.timerEstado = 180.0f;
     }
     else if (n.find("omni") != std::string::npos) st.multBase = 1500.0f;
     else if (n.find("limit") != std::string::npos && n.find("broly") != std::string::npos) st.multBase = 1150.0f;
     else if (n.find("universal") != std::string::npos) st.multBase = 1050.0f;
-    else if (n.find("buutenks") != std::string::npos) { st.multBase = 1010.0f; st.timerEstado = 45.0f; }
+    else if (n.find("buutenks") != std::string::npos) st.multBase = 1010.0f;
     else if (st.esAngel) {
         st.multBase = (n.find("merus") != std::string::npos) ? 450.0f : 1000.0f;
         st.esquivesMax = 4; st.esquivesRestantes = 4; st.cooldownEsquive = 21.0f;
@@ -182,8 +183,8 @@ void ConfigurarPersonajePorNombre(FighterState& st, const std::string& rawName) 
         else st.multBase = 160.0f;
     }
     else if (n.find("gotenks") != std::string::npos) {
-        if (n.find("ssj3") != std::string::npos) { st.multBase = 960.0f; st.timerEstado = 360.0f; }
-        else if (n.find("ssj") != std::string::npos) { st.multBase = 120.0f; st.timerEstado = 720.0f; }
+        if (n.find("ssj3") != std::string::npos) st.multBase = 960.0f;
+        else if (n.find("ssj") != std::string::npos) st.multBase = 120.0f;
         else st.multBase = 24.0f;
     }
     else if (st.esBills) {
@@ -193,7 +194,6 @@ void ConfigurarPersonajePorNombre(FighterState& st, const std::string& rawName) 
     else if (n.find("black") != std::string::npos && n.find("frieza") != std::string::npos) st.multBase = 880.0f;
     else if (n.find("mui") != std::string::npos) {
         st.multBase = (n.find("kaioken") != std::string::npos) ? 820.0f : 400.0f;
-        if (n.find("kaioken") != std::string::npos) st.timerEstado = 60.0f;
         st.esquivesMax = 3; st.esquivesRestantes = 3; st.cooldownEsquive = 20.0f;
     }
     else if (n.find("ui") != std::string::npos || n.find("omen") != std::string::npos) {
@@ -232,6 +232,22 @@ void ConfigurarPersonajePorNombre(FighterState& st, const std::string& rawName) 
 
     st.multActual = st.multBase;
 }
+void (*orig_PlayerStart)(void* instance);
+void hook_PlayerStart(void* instance) {
+    orig_PlayerStart(instance);
+    if (!instance || !g_Il2CppBase) return;
+
+    auto GetGameObject = reinterpret_cast<void*(*)(void*)>(g_Il2CppBase + RVA::Component_GetGameObject);
+    auto GetName = reinterpret_cast<void*(*)(void*)>(g_Il2CppBase + RVA::Object_GetName);
+
+    void* go = GetGameObject(instance);
+    if (go) {
+        std::string objName = ReadIl2CppString(GetName(go));
+        ConfigurarPersonajePorNombre(g_Fighters[instance], objName);
+        LOGI("Luchador iniciado: %s -> x%.1f", objName.c_str(), g_Fighters[instance].multBase);
+    }
+}
+
 void (*orig_StartStun)(void* instance, float time);
 void hook_StartStun(void* instance, float time) {
     return;
@@ -253,7 +269,6 @@ void (*orig_ReduceKi)(void* instance, float amount);
 void hook_ReduceKi(void* instance, float amount) {
     if (!instance) return;
     FighterState& st = g_Fighters[instance];
-
     if (st.esAndroide || st.esZombie || st.sobrecargaFinal35s) return;
 
     float multCosto = 1.0f;
@@ -420,8 +435,9 @@ void* MainThread(void*) {
     while ((g_Il2CppBase = FindLibBase("libil2cpp.so")) == 0) {
         usleep(100000);
     }
-    LOGI("PW20 Mod activado. Base libil2cpp.so: 0x%x", g_Il2CppBase);
+    LOGI("PW20 Mod v2 activado. Base: 0x%x", g_Il2CppBase);
 
+    InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_Start), (void*)hook_PlayerStart, (void**)&orig_PlayerStart);
     InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_Update), (void*)hook_Update, (void**)&orig_Update);
     InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_ModifyHealth), (void*)hook_ModifyHealth, (void**)&orig_ModifyHealth);
     InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_ReduceKi), (void*)hook_ReduceKi, (void**)&orig_ReduceKi);
@@ -432,7 +448,7 @@ void* MainThread(void*) {
     return nullptr;
 }
 
-extern "C" __attribute__((constructor))
+extern "C" __attribute__((constructor)) __attribute__((used))
 void InitMod() {
     pthread_t t;
     pthread_create(&t, nullptr, MainThread, nullptr);
