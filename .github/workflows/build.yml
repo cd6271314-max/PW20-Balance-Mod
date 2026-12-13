@@ -13,12 +13,6 @@ jobs:
       - name: Descargar codigo
         uses: actions/checkout@v4
 
-      - name: Descargar Substrate ARMv7
-        run: |
-          mkdir -p jni/Substrate
-          git clone --depth 1 https://github.com sub_src || git clone --depth 1 https://github.com sub_src
-          find sub_src -name "*.cpp" -o -name "*.h" -o -name "*.hpp" | grep -iE "substrate|buffer" | xargs -I {} cp {} jni/Substrate/
-
       - name: Compilar libpw20mod.so con NDK
         run: |
           $ANDROID_NDK_HOME/ndk-build NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=jni/Android.mk NDK_APPLICATION_MK=jni/Application.mk
