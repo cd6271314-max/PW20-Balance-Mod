@@ -16,7 +16,7 @@ jobs:
       - name: Descargar y compilar Dobby (ARMv7)
         run: |
           mkdir -p jni/Dobby
-          git clone --depth 1 https://github.com dobby_src
+          git clone --depth 1 https://github.com/jmpews/Dobby.git dobby_src
           mkdir -p dobby_build && cd dobby_build
           cmake ../dobby_src \
             -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
