@@ -2,6 +2,7 @@
 #include <android/log.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <dlfcn.h>
 #include <sys/mman.h>
 #include <cstring>
 #include <cmath>
@@ -58,10 +59,7 @@ namespace RVA {
     constexpr uintptr_t Player_ReduceKi              = 0x5A5014;
     constexpr uintptr_t Player_StartDash             = 0x5A5114;
     constexpr uintptr_t Player_ModifyHealth          = 0x5B17F8;
-    constexpr uintptr_t Player_StartStun             = 0x599620;
     constexpr uintptr_t Battle_TransformCharacter    = 0xB39EFC;
-    constexpr uintptr_t Object_GetName               = 0x11A4D80;
-    constexpr uintptr_t Component_GetGameObject      = 0x119C7C8;
 }
 
 namespace Offsets {
@@ -77,7 +75,6 @@ namespace Offsets {
     constexpr uintptr_t dashAttackMult    = 0xAC;
     constexpr uintptr_t dashEnergyMult    = 0xB0;
     constexpr uintptr_t dashSpecialMult   = 0xB4;
-    constexpr uintptr_t humanPlayer       = 0xC4;
     constexpr uintptr_t superArmor        = 0x194;
     constexpr uintptr_t originalSpeed     = 0x2D4;
 }
@@ -141,6 +138,9 @@ struct FighterState {
 
 std::unordered_map<void*, FighterState> g_Fighters;
 uintptr_t g_Il2CppBase = 0;
+
+using il2cpp_resolve_icall_t = void* (*)(const char*);
+il2cpp_resolve_icall_t fn_resolve_icall = nullptr;
 
 void ConfigurarPersonajePorNombre(FighterState& st, const std::string& rawName) {
     st.nombreForma = rawName;
@@ -232,30 +232,37 @@ void ConfigurarPersonajePorNombre(FighterState& st, const std::string& rawName) 
 
     st.multActual = st.multBase;
 }
-void (*orig_PlayerStart)(void* instance);
-void hook_PlayerStart(void* instance) {
-    orig_PlayerStart(instance);
-    if (!instance || !g_Il2CppBase) return;
+void (*orig_PlayerStart)(void* instance, void* method);
+void hook_PlayerStart(void* instance, void* method) {
+    orig_PlayerStart(instance, method);
+    if (!instance) return;
 
-    auto GetGameObject = reinterpret_cast<void*(*)(void*)>(g_Il2CppBase + RVA::Component_GetGameObject);
-    auto GetName = reinterpret_cast<void*(*)(void*)>(g_Il2CppBase + RVA::Object_GetName);
+    FighterState& st = g_Fighters[instance];
+    // Detectar tier inicial seguro leyendo los stats originales que cargó el juego
+    float origAtk = Read<float>(instance, Offsets::attackDamage);
+    if (origAtk >= 45.0f) st.multBase = 1000.0f;
+    else if (origAtk >= 38.0f) st.multBase = 400.0f;
+    else if (origAtk >= 32.0f) st.multBase = 200.0f;
+    else if (origAtk >= 26.0f) st.multBase = 110.0f;
+    else if (origAtk >= 22.0f) st.multBase = 60.0f;
+    else if (origAtk >= 18.0f) st.multBase = 30.0f;
+    else if (origAtk >= 14.0f) st.multBase = 15.0f;
+    else st.multBase = 6.0f;
 
-    void* go = GetGameObject(instance);
-    if (go) {
-        std::string objName = ReadIl2CppString(GetName(go));
-        ConfigurarPersonajePorNombre(g_Fighters[instance], objName);
-        LOGI("Luchador iniciado: %s -> x%.1f", objName.c_str(), g_Fighters[instance].multBase);
+    // Resolver nombre real de forma segura vía icall si está disponible
+    if (fn_resolve_icall) {
+        auto getNameFn = reinterpret_cast<void*(*)(void*)>(fn_resolve_icall("UnityEngine.Object::GetName"));
+        if (getNameFn) {
+            std::string name = ReadIl2CppString(getNameFn(instance));
+            if (!name.empty()) ConfigurarPersonajePorNombre(st, name);
+        }
     }
+    st.multActual = st.multBase;
 }
 
-void (*orig_StartStun)(void* instance, float time);
-void hook_StartStun(void* instance, float time) {
-    return;
-}
-
-void (*orig_StartDash)(void* instance);
-void hook_StartDash(void* instance) {
-    orig_StartDash(instance);
+void (*orig_StartDash)(void* instance, void* method);
+void hook_StartDash(void* instance, void* method) {
+    orig_StartDash(instance, method);
     if (!instance) return;
     FighterState& st = g_Fighters[instance];
     st.timerDash = 0.5f;
@@ -265,8 +272,8 @@ void hook_StartDash(void* instance) {
     Write<float>(instance, Offsets::dashSpecialMult, multDash);
 }
 
-void (*orig_ReduceKi)(void* instance, float amount);
-void hook_ReduceKi(void* instance, float amount) {
+void (*orig_ReduceKi)(void* instance, float amount, void* method);
+void hook_ReduceKi(void* instance, float amount, void* method) {
     if (!instance) return;
     FighterState& st = g_Fighters[instance];
     if (st.esAndroide || st.esZombie || st.sobrecargaFinal35s) return;
@@ -281,12 +288,12 @@ void hook_ReduceKi(void* instance, float amount) {
     else if (n.find("super trunks") != std::string::npos) multCosto = 1.4f;
     else if (st.esBills) multCosto = 1.5f;
 
-    orig_ReduceKi(instance, amount * multCosto);
+    orig_ReduceKi(instance, amount * multCosto, method);
 }
 
-void (*orig_Update)(void* instance);
-void hook_Update(void* instance) {
-    orig_Update(instance);
+void (*orig_Update)(void* instance, void* method);
+void hook_Update(void* instance, void* method) {
+    orig_Update(instance, method);
     if (!instance) return;
 
     FighterState& st = g_Fighters[instance];
@@ -373,8 +380,8 @@ void hook_Update(void* instance) {
     Write<bool>(instance, Offsets::superArmor, sa);
 }
 
-void (*orig_ModifyHealth)(void* instance, float amount);
-void hook_ModifyHealth(void* instance, float amount) {
+void (*orig_ModifyHealth)(void* instance, float amount, void* method);
+void hook_ModifyHealth(void* instance, float amount, void* method) {
     if (!instance) return;
     FighterState& st = g_Fighters[instance];
 
@@ -400,19 +407,21 @@ void hook_ModifyHealth(void* instance, float amount) {
             if (st.golpesSeguidos > 8) st.endurecimientoActivo = true;
         }
 
-        orig_ModifyHealth(instance, -danoNeto);
+        orig_ModifyHealth(instance, -danoNeto, method);
         return;
     }
 
-    orig_ModifyHealth(instance, amount);
+    orig_ModifyHealth(instance, amount, method);
 }
 
-void (*orig_TransformCharacter)(void* instance, void* characterGO, void* transformNameStr, bool force);
-void hook_TransformCharacter(void* instance, void* characterGO, void* transformNameStr, bool force) {
-    orig_TransformCharacter(instance, characterGO, transformNameStr, force);
+void (*orig_TransformCharacter)(void* instance, void* characterGO, void* transformNameStr, bool force, void* method);
+void hook_TransformCharacter(void* instance, void* characterGO, void* transformNameStr, bool force, void* method) {
+    orig_TransformCharacter(instance, characterGO, transformNameStr, force, method);
     std::string formName = ReadIl2CppString(transformNameStr);
-    for (auto& pair : g_Fighters) {
-        ConfigurarPersonajePorNombre(pair.second, formName);
+    if (!formName.empty()) {
+        for (auto& pair : g_Fighters) {
+            ConfigurarPersonajePorNombre(pair.second, formName);
+        }
     }
 }
 
@@ -435,14 +444,16 @@ void* MainThread(void*) {
     while ((g_Il2CppBase = FindLibBase("libil2cpp.so")) == 0) {
         usleep(100000);
     }
-    LOGI("PW20 Mod v2 activado. Base: 0x%x", g_Il2CppBase);
+    void* handle = dlopen("libil2cpp.so", RTLD_LAZY);
+    if (handle) {
+        fn_resolve_icall = reinterpret_cast<il2cpp_resolve_icall_t>(dlsym(handle, "il2cpp_resolve_icall"));
+    }
 
     InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_Start), (void*)hook_PlayerStart, (void**)&orig_PlayerStart);
     InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_Update), (void*)hook_Update, (void**)&orig_Update);
     InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_ModifyHealth), (void*)hook_ModifyHealth, (void**)&orig_ModifyHealth);
     InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_ReduceKi), (void*)hook_ReduceKi, (void**)&orig_ReduceKi);
     InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_StartDash), (void*)hook_StartDash, (void**)&orig_StartDash);
-    InlineHookARM32((void*)(g_Il2CppBase + RVA::Player_StartStun), (void*)hook_StartStun, (void**)&orig_StartStun);
     InlineHookARM32((void*)(g_Il2CppBase + RVA::Battle_TransformCharacter), (void*)hook_TransformCharacter, (void**)&orig_TransformCharacter);
 
     return nullptr;
