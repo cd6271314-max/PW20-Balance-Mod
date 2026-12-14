@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <cstdio>
 
-#define LOG_TAG "PW20_MOD_V5"
+#define LOG_TAG "PW20_MOD_V6"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 
 static uintptr_t g_Il2CppBase = 0;
@@ -109,6 +109,10 @@ inline void Write(void* obj, uintptr_t offset, T val) {
     *reinterpret_cast<T*>(reinterpret_cast<uintptr_t>(obj) + offset) = val;
 }
 
+struct Vector3 {
+    float x, y, z;
+};
+
 using t_il2cpp_resolve_icall = void* (*)(const char*);
 using t_il2cpp_string_new = void* (*)(const char*);
 
@@ -139,6 +143,10 @@ bool Has(const std::string& haystack, const char* needle) {
     return haystack.find(needle) != std::string::npos;
 }
 
+bool Exact(const std::string& a, const char* b) {
+    return a == b;
+}
+
 static std::set<std::string> g_LoggedNames;
 void RegistrarNombreDetectado(const std::string& rawName, float mult) {
     if (rawName.empty() || g_LoggedNames.count(rawName)) return;
@@ -155,6 +163,7 @@ constexpr float RESISTENCIA_GLOBAL = 1.5f;
 struct FighterState {
     void* player = nullptr;
     void* gameObject = nullptr;
+    void* transform = nullptr;
     bool esJugadorHumano = false;
 
     std::string nombreOriginal = "Desconocido";
@@ -225,7 +234,8 @@ struct FighterState {
     std::string etiquetaReloj = "";
     float timerDash = 0.0f;
     float timerSinGolpes = 0.0f;
-    float ultimoHP = -1.0f;
+    float timerAnularEmpuje = 0.0f;
+    Vector3 posAncladaSA = {0.0f, 0.0f, 0.0f};
     int killsZombie = 0;
 };
 
@@ -260,61 +270,61 @@ void ConfigurarPersonajePorNombre(FighterState& st, const std::string& rawName) 
 
     ReiniciarFlagsFase(st);
 
-    st.esGoku = Has(n, "goku") && !Has(n, "black") && !Has(n, "gogeta") && !Has(n, "vegito") && !Has(n, "vegetto") && !Has(n, "zombie");
-    st.esVegeta = Has(n, "vegeta") && !Has(n, "gogeta") && !Has(n, "vegito") && !Has(n, "vegetto") && !Has(n, "zombie");
-    st.esGohan = Has(n, "gohan") && !Has(n, "boogohan") && !Has(n, "buuhan");
-    st.esPiccolo = Has(n, "piccolo");
-    st.esBills = Has(n, "beerus") || Has(n, "bills") || Has(n, "monaka");
-    st.esAngel = Has(n, "whis") || Has(n, "daishinkan") || Has(n, "grandpriest") || Has(n, "vados") ||
-                 Has(n, "marcarita") || Has(n, "cus") || Has(n, "korn") || Has(n, "merus");
-    st.esKrilinMusculoso = (Has(n, "krillin") || Has(n, "krilin")) && (Has(n, "buff") || Has(n, "musc") || Has(n, "full") || Has(n, "max") || Has(n, "hidden") || Has(n, "2"));
-    st.esKrilin = (Has(n, "krillin") || Has(n, "krilin")) && !st.esKrilinMusculoso;
-    st.esRoshi = Has(n, "roshi") || Has(n, "muten");
-    st.esBrolyZ = Has(n, "broly") && !Has(n, "super") && !Has(n, "dbs") && !Has(n, "ssj3") && !Has(n, "ssj4");
-    st.esBrolySuper = Has(n, "broly") && (Has(n, "super") || Has(n, "dbs"));
-    st.esMajin = Has(n, "buu") || Has(n, "boo") || Has(n, "uub") || Has(n, "majuub");
+    st.esGoku = Has(n, "goku") && !Has(n, "black") && !Has(n, "gogeta") && !Has(n, "vegito") && !Has(n, "zombie");
+    st.esVegeta = Has(n, "vegeta") && !Has(n, "gogeta") && !Has(n, "vegito") && !Has(n, "zombie");
+    st.esGohan = Has(n, "gohan") && !Has(n, "buusupergohan");
+    st.esPiccolo = Has(n, "piccolo") && !Has(n, "buusuperpiccolo");
+    st.esBills = Has(n, "bills") || Has(n, "beerus") || Has(n, "monaka");
+    st.esAngel = Has(n, "whis") || Has(n, "merus") || Has(n, "daishinkan") || Has(n, "vados") || Has(n, "marcarita") || Has(n, "cus") || Has(n, "korn");
+    st.esKrilinMusculoso = Has(n, "krillinbroly");
+    st.esKrilin = Has(n, "krillin") && !st.esKrilinMusculoso;
+    st.esRoshi = Has(n, "roshi");
+    st.esBrolyZ = Has(n, "brolyz");
+    st.esBrolySuper = Has(n, "brolysuper");
+    st.esMajin = Has(n, "buu") || Has(n, "uub");
     st.esZombie = Has(n, "zombie");
-    st.esHit = Has(n, "hit");
-    st.esAndroide = (Has(n, "android") || Has(n, "c16") || Has(n, "c17") || Has(n, "c18") || Has(n, "c19") || Has(n, "c20") ||
-                     Has(n, "16") || Has(n, "17") || Has(n, "18") || Has(n, "19") || Has(n, "gero") || Has(n, "gamma") || Has(n, "super17")) &&
-                    !Has(n, "cell") && !Has(n, "21");
-
+    st.esHit = Exact(n, "hit");
+    st.esAndroide = (Has(n, "c18") || Has(n, "c17") || Has(n, "c16") || Has(n, "gamma") || Has(n, "super17"));
     st.tieneEspadaCortante = Has(n, "trunks") || Has(n, "yajirobe") || Has(n, "janemba") || Has(n, "zamasu") ||
-                             Has(n, "tapion") || Has(n, "salza") || Has(n, "kogu") || (Has(n, "vegito") && Has(n, "rose"));
+                             Has(n, "tapion") || Has(n, "salza") || Has(n, "kogu") || Has(n, "vegitoblack");
 
-    if ((Has(n, "gogeta") && (Has(n, "kk") || Has(n, "kaioken")))) {
-        st.multBase = 2100.0f;
-        st.timerEstado = 120.0f;
-        st.etiquetaReloj = "FUSION KK";
-    } else if (Has(n, "gogeta") || Has(n, "vegito") || Has(n, "vegetto")) {
-        if (Has(n, "black") || Has(n, "rose")) {
-            st.multBase = 1350.0f;
-            st.timerEstado = 180.0f;
-            st.etiquetaReloj = "FUSION";
-        } else if (Has(n, "ssj") && !Has(n, "ssb") && !Has(n, "blue") && !Has(n, "ssj4")) {
-            st.multBase = 450.0f;
-            st.timerEstado = 240.0f;
-            st.etiquetaReloj = "FUSION";
-        } else if (Has(n, "base")) {
-            st.multBase = 90.0f;
-            st.timerEstado = 240.0f;
-            st.etiquetaReloj = "FUSION";
-        } else {
+    // 1. FUSIONES EXACTAS DEL ROSTER (Gogeta*, Vegito*)
+    if (Has(n, "gogeta")) {
+        if (Exact(n, "gogeta5") || Exact(n, "gogetasw15") || Exact(n, "gogetagt4") || Exact(n, "gogetasw1gt4")) {
             st.multBase = 1500.0f;
             st.timerEstado = 180.0f;
             st.etiquetaReloj = "FUSION";
+        } else if (Exact(n, "gogeta1") || Exact(n, "gogetasw11")) {
+            st.multBase = 450.0f;
+            st.timerEstado = 240.0f;
+            st.etiquetaReloj = "FUSION";
+        } else {
+            st.multBase = 90.0f;
+            st.timerEstado = 240.0f;
+            st.etiquetaReloj = "FUSION";
         }
-    } else if (Has(n, "omni")) {
-        st.multBase = 1500.0f;
-    } else if (Has(n, "broly") && Has(n, "limit")) {
-        st.multBase = 1150.0f;
-    } else if (Has(n, "universal") || Has(n, "multiversal")) {
-        st.multBase = 1050.0f;
-    } else if (Has(n, "whis") || Has(n, "daishinkan") || Has(n, "grandpriest")) {
+    } else if (Has(n, "vegito")) {
+        if (Exact(n, "vegitoblack5")) {
+            st.multBase = 1350.0f;
+            st.timerEstado = 180.0f;
+            st.etiquetaReloj = "FUSION";
+        } else if (Exact(n, "vegito5") || Exact(n, "vegitosw15")) {
+            st.multBase = 1500.0f;
+            st.timerEstado = 180.0f;
+            st.etiquetaReloj = "FUSION";
+        } else if (Exact(n, "vegito1") || Exact(n, "vegitosw11")) {
+            st.multBase = 450.0f;
+            st.timerEstado = 240.0f;
+            st.etiquetaReloj = "FUSION";
+        } else {
+            st.multBase = 90.0f;
+            st.timerEstado = 240.0f;
+            st.etiquetaReloj = "FUSION";
+        }
+    }
+    // 2. DIOSES Y ÁNGELES
+    else if (Exact(n, "whis")) {
         st.multBase = 1000.0f;
-        st.esquivesMax = 4; st.esquivesRestantes = 4; st.cooldownEsquive = 21.0f;
-    } else if (Has(n, "vados") || Has(n, "marcarita") || Has(n, "cus") || Has(n, "korn")) {
-        st.multBase = 900.0f;
         st.esquivesMax = 4; st.esquivesRestantes = 4; st.cooldownEsquive = 21.0f;
     } else if (Has(n, "merus")) {
         st.multBase = 450.0f;
@@ -322,257 +332,245 @@ void ConfigurarPersonajePorNombre(FighterState& st, const std::string& rawName) 
     } else if (st.esBills) {
         st.multBase = 900.0f;
         st.esquivesMax = 3; st.esquivesRestantes = 3; st.cooldownEsquive = 29.0f;
-    } else if (Has(n, "champa") || Has(n, "liquiir") || Has(n, "belmod")) {
-        st.multBase = 840.0f;
-    } else if (Has(n, "toppo") && (Has(n, "god") || Has(n, "hakai") || Has(n, "destructor"))) {
+    } else if (Exact(n, "toppo1")) {
         st.multBase = 240.0f;
-    } else if (Has(n, "toppo")) {
+    } else if (Exact(n, "toppo")) {
         st.multBase = 155.0f;
-    } else if (st.esGoku) {
-        if ((Has(n, "mui") || Has(n, "mastered")) && (Has(n, "kk") || Has(n, "kaioken"))) {
-            st.multBase = 820.0f;
+    }
+    // 3. GOKU (Omni, Universal, Super/Sw1, UI/MUI, Xeno, Daima, GT, Z)
+    else if (st.esGoku) {
+        if (Has(n, "omni")) {
+            st.multBase = 1500.0f;
+        } else if (Has(n, "universal")) {
+            st.multBase = 1050.0f;
+        } else if (Exact(n, "gokusw17") || Exact(n, "gokusuper5")) {
+            st.multBase = 820.0f; // MUI + Kaio-ken x2 (1 min límite mortal)
             st.esMUI = true; st.esMUI_KKx2 = true;
             st.esquivesMax = 3; st.esquivesRestantes = 3; st.cooldownEsquive = 20.0f;
             st.timerEstado = 60.0f; st.etiquetaReloj = "LIMITE KKx2";
-        } else if (Has(n, "mui") || Has(n, "mastered") || (Has(n, "ui") && !Has(n, "sign") && !Has(n, "omen") && !Has(n, "senal"))) {
-            st.multBase = 400.0f;
+        } else if (Exact(n, "gokusw15") || Exact(n, "gokusuper4") || Exact(n, "gokunoshirt7")) {
+            st.multBase = 400.0f; // MUI
             st.esMUI = true;
             st.esquivesMax = 3; st.esquivesRestantes = 3; st.cooldownEsquive = 20.0f;
-        } else if (Has(n, "ui") || Has(n, "sign") || Has(n, "omen") || Has(n, "senal")) {
-            st.multBase = 290.0f;
+        } else if (Exact(n, "gokusw14") || Exact(n, "gokusuper3") || Exact(n, "gokunoshirt6")) {
+            st.multBase = 290.0f; // UI Señal
             st.esUI = true;
             st.esquivesMax = 3; st.esquivesRestantes = 3; st.cooldownEsquive = 20.0f;
-        } else if (Has(n, "ssj5")) {
-            st.multBase = 880.0f;
-        } else if ((Has(n, "ssb") || Has(n, "blue")) && (Has(n, "kk") || Has(n, "kaioken"))) {
-            st.multBase = 300.0f;
-        } else if (Has(n, "xeno") && Has(n, "ssj4")) {
-            st.multBase = 210.0f;
-        } else if (Has(n, "ssb") || Has(n, "blue")) {
-            st.multBase = 200.0f;
-        } else if (Has(n, "daima") && Has(n, "ssj4")) {
-            st.multBase = 180.0f;
-        } else if (Has(n, "ssj4") && (Has(n, "fp") || Has(n, "full"))) {
-            st.multBase = 140.0f;
-        } else if (Has(n, "ssj4")) {
-            st.multBase = 100.0f;
-        } else if (Has(n, "ssg") || Has(n, "god")) {
-            st.multBase = 110.0f;
-        } else if (Has(n, "ssj3")) {
-            st.multBase = 60.0f;
-        } else if (Has(n, "ssj2")) {
-            st.multBase = 45.0f;
-        } else if (Has(n, "ssj")) {
-            st.multBase = 15.0f;
-        } else if (Has(n, "super") || Has(n, "granola") || Has(n, "sh") || Has(n, "hero")) {
+        } else if (Exact(n, "gokunoshirt5")) {
+            st.multBase = 300.0f; // SSB + Kaio-ken
+        } else if (Exact(n, "gokusw13") || Exact(n, "gokusuper2")) {
+            st.multBase = 200.0f; // SSB
+        } else if (Exact(n, "gokusw12") || Exact(n, "gokusuper1")) {
+            st.multBase = 110.0f; // SSG
+        } else if (Exact(n, "gokuxeno5")) {
+            st.multBase = 210.0f; // Xeno SSJ4
+        } else if (Exact(n, "gokuxeno")) {
             st.multBase = 6.0f;
+        } else if (Exact(n, "gokudaimaadult4")) {
+            st.multBase = 180.0f; // Daima SSJ4
+        } else if (Exact(n, "gokugtss4")) {
+            st.multBase = 140.0f; // GT SSJ4 FP
+        } else if (Exact(n, "gokugt4")) {
+            st.multBase = 100.0f; // GT SSJ4
+        } else if (Exact(n, "gokugt3")) {
+            st.multBase = 60.0f;  // GT SSJ3
+        } else if (Exact(n, "gokugt1")) {
+            st.multBase = 15.0f;  // GT SSJ1
+        } else if (Exact(n, "gokuss2") || Exact(n, "gokudamaged2")) {
+            st.multBase = 45.0f;  // SSJ2
+        } else if (Exact(n, "gokuss") || Exact(n, "gokudamaged")) {
+            st.multBase = 15.0f;  // SSJ1
+        } else if (Has(n, "gokusuper") || Has(n, "gokusw1") || Has(n, "gokunoshirt") || Has(n, "gokudamaged6")) {
+            st.multBase = 6.0f;   // Base Super / Granola
             st.doctrinaBase = true;
             st.esquivesMax = 1; st.esquivesRestantes = 1; st.cooldownEsquive = 20.0f;
         } else {
-            st.multBase = 3.0f;
+            st.multBase = 3.0f;   // Base Z / GT / Kid
         }
-    } else if (st.esVegeta) {
-        if (Has(n, "ego") || Has(n, "ue")) {
-            st.multBase = 380.0f;
+    }
+    // 4. VEGETA (Ultra Ego, Sw1, UISw, Manga, GT, Xeno, Daima, Z)
+    else if (st.esVegeta) {
+        if (Exact(n, "vegetauisw6") || Exact(n, "vegetauisw5") || Exact(n, "vegetamanga6") || Exact(n, "vegetamanga7")) {
+            st.multBase = 380.0f; // Ultra Ego
             st.esUltraEgo = true;
-        } else if (Has(n, "rose") || Has(n, "berserk")) {
-            st.multBase = 320.0f;
-        } else if (Has(n, "ssbe") || Has(n, "evolution") || Has(n, "royal")) {
-            st.multBase = 300.0f;
-        } else if (Has(n, "xeno") && Has(n, "ssj4")) {
-            st.multBase = 210.0f;
-        } else if (Has(n, "ssb") || Has(n, "blue")) {
-            st.multBase = 200.0f;
-        } else if (Has(n, "daima") && Has(n, "ssj4")) {
-            st.multBase = 180.0f;
-        } else if (Has(n, "ssj4") && (Has(n, "fp") || Has(n, "full"))) {
-            st.multBase = 140.0f;
-        } else if (Has(n, "ssj4")) {
-            st.multBase = 100.0f;
-        } else if (Has(n, "ssg") || Has(n, "god")) {
-            st.multBase = 110.0f;
-        } else if (Has(n, "ssj3")) {
-            st.multBase = 60.0f;
-        } else if (Has(n, "majin")) {
-            st.multBase = 48.0f;
-        } else if (Has(n, "ssj2")) {
-            st.multBase = 45.0f;
-        } else if (Has(n, "supervegeta") || Has(n, "grade2")) {
-            st.multBase = 21.0f;
-        } else if (Has(n, "ssj")) {
-            st.multBase = 15.0f;
-        } else if (Has(n, "super") || Has(n, "granola") || Has(n, "sh") || Has(n, "hero")) {
-            st.multBase = 6.0f;
+        } else if (Exact(n, "vegetauisw4") || Exact(n, "vegetasw15") || Exact(n, "vegetanoshirt7") || Exact(n, "vegetadamaged7")) {
+            st.multBase = 300.0f; // SSBE
+        } else if (Exact(n, "vegetauisw3") || Exact(n, "vegetasw14") || Exact(n, "vegetanoshirt6") || Exact(n, "vegetadamaged6") || Exact(n, "vegetassgb")) {
+            st.multBase = 200.0f; // SSB
+        } else if (Exact(n, "vegetauisw2") || Exact(n, "vegetasw13")) {
+            st.multBase = 110.0f; // SSG
+        } else if (Exact(n, "vegetaxeno4")) {
+            st.multBase = 210.0f; // Xeno SSJ4
+        } else if (Exact(n, "vegetadaima4")) {
+            st.multBase = 180.0f; // Daima SSJ4
+        } else if (Exact(n, "vegetagtss4")) {
+            st.multBase = 140.0f; // GT SSJ4 FP
+        } else if (Exact(n, "vegetagt4")) {
+            st.multBase = 100.0f; // GT SSJ4
+        } else if (Exact(n, "vegetamajinsw13") || Exact(n, "vegetauiswmajin2")) {
+            st.multBase = 48.0f;  // Majin Vegeta
+        } else if (Exact(n, "vegetass2")) {
+            st.multBase = 45.0f;  // SSJ2
+        } else if (Exact(n, "vegetass") || Exact(n, "vegetagt1") || Exact(n, "vegetauisw1") || Exact(n, "vegetasw12")) {
+            st.multBase = 15.0f;  // SSJ1
+        } else if (Has(n, "vegetasw1") || Has(n, "vegetauisw") || Has(n, "vegetamanga") || Has(n, "vegetanoshirt") || Has(n, "vegetaking")) {
+            st.multBase = 6.0f;   // Base Super / Granola (Hakai morado x1.00)
             st.doctrinaBase = true;
         } else {
-            st.multBase = 3.0f;
+            st.multBase = 3.0f;   // Base Z / GT / Scout
         }
-}
+    }
+    // 5. GOHAN (GohanHero1..4 Bestia, GohanAdult, GohanTeen2, GohanFuture, GohanKid)
     else if (st.esGohan) {
-        if (Has(n, "beast") || Has(n, "bestia")) {
-            st.multBase = 300.0f;
+        if (Exact(n, "gohanhero4") || Exact(n, "gohanhero4alt") || Exact(n, "gohanherosw14")) {
+            st.multBase = 300.0f; // Gohan Bestia (escala hasta x460)
             st.esGohanBestia = true;
             st.esquivesMax = 1; st.esquivesRestantes = 1; st.cooldownEsquive = 20.0f;
-        } else if (Has(n, "ui") || Has(n, "sign")) {
-            st.multBase = 290.0f;
-            st.esquivesMax = 3; st.esquivesRestantes = 3; st.cooldownEsquive = 20.0f;
-        } else if (Has(n, "ultimate") || Has(n, "mystic") || Has(n, "definitivo")) {
-            st.multBase = 100.0f;
-        } else if ((Has(n, "teen") || Has(n, "youth") || Has(n, "joven") || Has(n, "kid")) && Has(n, "ssj2")) {
-            st.multBase = 32.0f;
+        } else if (Exact(n, "gohanhero3") || Exact(n, "gohanadult3") || Exact(n, "gohanadult5") || Exact(n, "gohanadultultimate")) {
+            st.multBase = 100.0f; // Gohan Definitivo / Místico
+        } else if (Exact(n, "gohanteen2")) {
+            st.multBase = 32.0f;  // Gohan Joven SSJ2 (escala +0.25/s hasta x45)
             st.esGohanJovenSSJ2 = true;
-        } else if (Has(n, "ssj2")) {
+        } else if (Exact(n, "gohanchildss2")) {
             st.multBase = 45.0f;
-        } else if (Has(n, "ssj")) {
-            st.multBase = 15.0f;
-        } else if (Has(n, "sh") || Has(n, "super")) {
-            st.multBase = 6.0f;
+        } else if (Exact(n, "gohanhero1") || Exact(n, "gohanteen1") || Exact(n, "gohanfuturess") || Exact(n, "gohanchildss")) {
+            st.multBase = 15.0f;  // SSJ1
+        } else if (Exact(n, "gohanhero")) {
+            st.multBase = 6.0f;   // Gohan Super Hero Base
         } else {
-            st.multBase = 3.0f;
+            st.multBase = 3.0f;   // Base Z / Kid / Teen / Adult / Future
         }
-    } else if (st.esKrilinMusculoso) {
-        if (Has(n, "final") || Has(n, "300") || Has(n, "max") || Has(n, "over")) {
-            st.multBase = 2250.0f;
-            st.sobrecargaFinal35s = true;
-            st.timerSobrecarga35s = 35.0f;
-            st.timerEstado = 35.0f;
-            st.etiquetaReloj = "LIMITE 35s";
-        } else if (Has(n, "kk") || Has(n, "kaioken")) {
-            st.multBase = 900.0f;
-            st.krilinSobrecarga = true;
-            st.timerKrilinSeguro = 60.0f;
-            st.timerEstado = 60.0f;
-            st.etiquetaReloj = "SEGURO";
-        } else {
-            st.multBase = 9.0f;
-        }
+    }
+    // 6. KRILIN Y KRILIN MUSCULOSO OCULTO (Krillin, KrillinArmor, KrillinBroly)
+    else if (st.esKrilinMusculoso) {
+        st.multBase = 9.0f; // Krilin Musculoso Base x9 (escala a x900 y x2,250 en Sobrecarga)
     } else if (st.esKrilin) {
-        if (Has(n, "final") || Has(n, "300") || Has(n, "over")) {
-            st.multBase = 300.0f;
-            st.sobrecargaFinal35s = true;
-            st.timerSobrecarga35s = 35.0f;
-            st.timerEstado = 35.0f;
-            st.etiquetaReloj = "LIMITE 35s";
-        } else if (Has(n, "kk") || Has(n, "kaioken")) {
-            st.multBase = 120.0f;
-            st.krilinSobrecarga = true;
-            st.timerKrilinSeguro = 60.0f;
-            st.timerEstado = 60.0f;
-            st.etiquetaReloj = "SEGURO";
-        } else {
-            st.multBase = 1.2f;
-        }
-    } else if (st.esRoshi) {
-        if (Has(n, "buff") || Has(n, "max") || Has(n, "musc") || Has(n, "full")) {
-            st.multBase = 10.0f;
+        st.multBase = 1.2f; // Krilin Base x1.2
+    }
+    // 7. MAESTRO ROSHI (Roshi, Roshi1, RoshiClassic)
+    else if (st.esRoshi) {
+        if (Exact(n, "roshi1")) {
+            st.multBase = 10.0f; // Roshi Musculoso
             st.esRoshiMusculoso = true;
             st.esquivesMax = 2; st.esquivesRestantes = 2; st.cooldownEsquive = 30.0f;
         } else {
-            st.multBase = 1.0f;
+            st.multBase = 1.0f;  // Roshi Delgado
         }
-    } else if (st.esPiccolo) {
-        if (Has(n, "orange")) st.multBase = 260.0f;
-        else if (Has(n, "potential") || Has(n, "yellow") || Has(n, "awakened")) st.multBase = 95.0f;
-        else if (Has(n, "kami")) st.multBase = 23.0f;
-        else if (Has(n, "nail")) st.multBase = 11.0f;
-        else st.multBase = 2.5f;
-    } else if (Has(n, "broly")) {
-        if (Has(n, "ssj4")) st.multBase = 120.0f;
-        else if (Has(n, "ssj3")) st.multBase = 60.0f;
-        else if ((Has(n, "super") || Has(n, "dbs")) && (Has(n, "fp") || Has(n, "full"))) {
-            st.multBase = 380.0f; st.esBrolySuper = false;
+    }
+    // 8. PICCOLO (PiccoloHero, PiccoloHero1, PiccoloHero2, Piccolo, Piccolo1)
+    else if (st.esPiccolo) {
+        if (Exact(n, "piccolohero2")) st.multBase = 260.0f; // Orange Piccolo
+        else if (Exact(n, "piccolohero1")) st.multBase = 95.0f; // Potencial Desbloqueado
+        else if (Exact(n, "piccolo1")) st.multBase = 23.0f; // Fusión Kami
+        else st.multBase = 2.5f; // Namekiano Base
+    }
+    // 9. BROLY (BrolyZ, BrolyZ2, BrolySuper, BrolySuper1, BrolySuper2, BrolyXeno4, BrolyGod)
+    else if (Has(n, "broly")) {
+        if (Exact(n, "brolygod")) st.multBase = 1150.0f;
+        else if (Exact(n, "brolyxeno4")) st.multBase = 120.0f;
+        else if (Exact(n, "brolysuper2") || Exact(n, "brolysuperalt2")) {
+            st.multBase = 380.0f; st.esBrolySuper = false; // Broly Super SSJ FP fijo
         } else {
-            st.multBase = 40.0f;
+            st.multBase = 40.0f; // Broly Z / Broly Super inicio dinámico
         }
-    } else if (Has(n, "gotenks")) {
-        if (Has(n, "ssj3")) { st.multBase = 960.0f; st.timerEstado = 360.0f; st.etiquetaReloj = "FUSION"; }
-        else if (Has(n, "ssj")) { st.multBase = 120.0f; st.timerEstado = 720.0f; st.etiquetaReloj = "FUSION"; }
+}
+    // 10. TRUNKS / GOTENKS / GOTEN / PAN
+    else if (Has(n, "gotenks")) {
+        if (Exact(n, "gotenks3")) { st.multBase = 960.0f; st.timerEstado = 360.0f; st.etiquetaReloj = "FUSION"; }
+        else if (Exact(n, "gotenks1")) { st.multBase = 120.0f; st.timerEstado = 720.0f; st.etiquetaReloj = "FUSION"; }
         else { st.multBase = 24.0f; st.timerEstado = 720.0f; st.etiquetaReloj = "FUSION"; }
+    } else if (Has(n, "goten")) {
+        st.multBase = Exact(n, "gotenchild1") ? 15.0f : 3.0f;
     } else if (Has(n, "trunks")) {
-        if (Has(n, "rage")) st.multBase = 240.0f;
-        else if (Has(n, "supertrunks") || Has(n, "ultra") || Has(n, "grade3")) { st.multBase = 70.0f; st.esSuperTrunks = true; }
-        else if (Has(n, "ssj2")) st.multBase = 80.0f;
-        else if (Has(n, "ssj")) st.multBase = 15.0f;
-        else if (Has(n, "super") || Has(n, "future")) st.multBase = 6.0f;
+        if (Exact(n, "trunkssuper3")) st.multBase = 240.0f; // SSJ Rage
+        else if (Exact(n, "trunksarmor1")) { st.multBase = 70.0f; st.esSuperTrunks = true; } // Super Trunks
+        else if (Exact(n, "trunkssuper1")) st.multBase = 15.0f;
+        else if (Exact(n, "trunkssuper")) st.multBase = 6.0f;
+        else if (Exact(n, "trunksss") || Exact(n, "trunkschild1")) st.multBase = 15.0f;
         else st.multBase = 3.0f;
     } else if (Has(n, "pan")) {
         st.multBase = 8.0f;
-    } else if (Has(n, "cumber")) {
-        if (Has(n, "ssj3")) st.multBase = 990.0f;
-        else if (Has(n, "ssj")) st.multBase = 616.0f;
-        else st.multBase = 160.0f;
-    } else if (Has(n, "black")) {
-        if (Has(n, "ssj3")) st.multBase = 580.0f;
-        else if (Has(n, "fp") || Has(n, "full")) st.multBase = 330.0f;
-        else if (Has(n, "rose")) st.multBase = 80.0f;
+    }
+    // 11. GOKU BLACK / ZAMASU / ZAIKO
+    else if (Has(n, "gokublack")) {
+        if (Exact(n, "gokublack5") || Exact(n, "gokublackxeno3")) st.multBase = 580.0f;
+        else if (Exact(n, "gokublack1") || Exact(n, "gokublackxeno1")) st.multBase = 80.0f;
         else st.multBase = 6.0f;
     } else if (Has(n, "zamasu")) {
-        if (Has(n, "corrupt")) st.multBase = 520.0f;
-        else if (Has(n, "fusion") || Has(n, "merged")) st.multBase = 450.0f;
+        if (Exact(n, "zamasufusion1")) st.multBase = 520.0f;
+        else if (Exact(n, "zamasufusion")) st.multBase = 450.0f;
         else st.multBase = 100.0f;
-    } else if (Has(n, "frieza") || Has(n, "freezer")) {
-        if (Has(n, "black")) st.multBase = 880.0f;
-        else if (Has(n, "golden")) st.multBase = 300.0f;
-        else if (Has(n, "100")) st.multBase = 13.5f;
+    } else if (Has(n, "zaiko")) {
+        st.multBase = 780.0f;
+    }
+    // 12. FREEZER / COOLER / CELL / MAJIN BUU
+    else if (Has(n, "frieza")) {
+        if (Exact(n, "friezablack")) st.multBase = 880.0f;
+        else if (Exact(n, "friezagolden") || Exact(n, "frieza6") || Exact(n, "friezanew6")) st.multBase = 300.0f;
+        else if (Exact(n, "frieza5") || Exact(n, "friezanew5")) st.multBase = 13.5f;
         else st.multBase = 10.0f;
     } else if (Has(n, "cooler")) {
-        if (Has(n, "golden")) st.multBase = 310.0f;
-        else if (Has(n, "metal")) st.multBase = 16.0f;
+        if (Exact(n, "coolersw12")) st.multBase = 310.0f; // Golden Cooler
+        else if (Exact(n, "coolermetal") || Exact(n, "coolercore")) st.multBase = 16.0f;
         else st.multBase = 15.0f;
     } else if (Has(n, "cell")) {
-        if (Has(n, "max")) st.multBase = 340.0f;
-        else if (Has(n, "super")) st.multBase = 29.0f;
-        else if (Has(n, "perfect")) st.multBase = 26.0f;
+        if (Exact(n, "cellmax")) st.multBase = 340.0f;
+        else if (Exact(n, "cell4")) st.multBase = 29.0f; // Super Perfecto
+        else if (Exact(n, "cell3") || Exact(n, "cell3extra")) st.multBase = 26.0f; // Perfecto
         else st.multBase = 20.0f;
     } else if (st.esMajin) {
-        if (Has(n, "gotenks") || Has(n, "buutenks")) {
+        if (Exact(n, "buusupergotenks")) {
             st.multBase = 1010.0f; st.timerEstado = 45.0f; st.etiquetaReloj = "ABSORCION";
-        } else if (Has(n, "gohan") || Has(n, "buuhan") || Has(n, "boogohan")) {
+        } else if (Exact(n, "buusupergohan")) {
             st.multBase = 150.0f;
-        } else if (Has(n, "piccolo") || Has(n, "buucolo")) {
-            st.multBase = 52.0f;
-        } else if (Has(n, "super") || Has(n, "kid")) {
+        } else if (Exact(n, "buusuperpiccolo") || Exact(n, "buusuper") || Exact(n, "buukid") || Exact(n, "buuevil")) {
             st.multBase = 52.0f;
         } else {
             st.multBase = 40.0f;
         }
-    } else if (Has(n, "jiren")) {
-        st.multBase = (Has(n, "full") || Has(n, "fp") || Has(n, "limit")) ? 380.0f : 240.0f;
+    }
+    // 13. JIREN / MORO / GRANOLA / UNIVERSO 6 / GAMMA / HEARTS / BABY / OTROS
+    else if (Has(n, "jiren")) {
+        st.multBase = Exact(n, "jiren1") ? 380.0f : 240.0f;
     } else if (Has(n, "moro")) {
-        if (Has(n, "73")) st.multBase = 390.0f;
-        else if (Has(n, "young") || Has(n, "joven")) st.multBase = 260.0f;
+        if (Exact(n, "moro4")) st.multBase = 390.0f;
+        else if (Exact(n, "moro1")) st.multBase = 260.0f;
         else st.multBase = 180.0f;
-    } else if (Has(n, "granola") || Has(n, "granolah")) {
-        st.multBase = Has(n, "2") ? 370.0f : 310.0f;
-    } else if (Has(n, "hit")) {
-        st.multBase = 160.0f;
-        st.esquivesMax = 1; st.esquivesRestantes = 1; st.cooldownEsquive = 15.0f;
-    } else if (Has(n, "kefla")) {
+    } else if (Has(n, "granola")) {
+        st.multBase = Exact(n, "granola1") ? 370.0f : 310.0f;
+    } else if (Exact(n, "hearts4")) {
+        st.multBase = 680.0f;
+    } else if (Exact(n, "kefla4")) {
         st.multBase = 108.0f;
-    } else if (Has(n, "omega") || Has(n, "kale")) {
-        st.multBase = 130.0f;
-    } else if (Has(n, "dyspo")) {
+    } else if (Has(n, "kale")) {
+        st.multBase = (Exact(n, "kale1") || Exact(n, "kalenew3")) ? 130.0f : 6.0f;
+    } else if (Has(n, "caulifla") || Has(n, "cabba")) {
+        st.multBase = (Has(n, "2") || Has(n, "1")) ? 95.0f : 6.0f;
+    } else if (Exact(n, "dyspo")) {
         st.multBase = 120.0f;
     } else if (Has(n, "gamma")) {
         st.multBase = 115.0f;
-    } else if (Has(n, "super17")) {
-        st.multBase = 110.0f;
-    } else if (Has(n, "17") && Has(n, "super")) {
-        st.multBase = 165.0f;
-    } else if (Has(n, "caulifla") || Has(n, "cabba")) {
-        st.multBase = 95.0f;
-    } else if (Has(n, "janemba") || Has(n, "hatchiyack")) {
+    } else if (Has(n, "janemba")) {
         st.multBase = 55.0f;
-    } else if (Has(n, "dabura") || Has(n, "pikkon") || Has(n, "paikuhan")) {
-        st.multBase = 46.0f;
-    } else if (Has(n, "tien") || Has(n, "tenshinhan")) {
-        st.multBase = Has(n, "kk") ? 160.0f : 40.0f;
+    } else if (Has(n, "babyvegeta")) {
+        if (Exact(n, "babyvegeta4")) st.multBase = 60.0f;
+        else if (Exact(n, "babyvegeta2")) st.multBase = 45.0f;
+        else st.multBase = 15.0f;
+    } else if (Has(n, "tien")) {
+        st.multBase = Exact(n, "tiencell") ? 40.0f : 1.2f;
+    } else if (Has(n, "bardock")) {
+        if (Exact(n, "bardockxeno3")) st.multBase = 60.0f;
+        else if (Exact(n, "bardock1") || Exact(n, "bardocksuper1")) st.multBase = 15.0f;
+        else if (Exact(n, "bardocksuper")) st.multBase = 6.0f;
+        else st.multBase = 3.0f;
     } else if (st.esZombie) {
         st.multBase = 3.0f;
     } else if (st.esAndroide) {
         st.multBase = 16.0f;
-    } else if (Has(n, "yamcha") || Has(n, "chaoz") || Has(n, "yajirobe")) {
-        st.multBase = 1.2f;
+    } else if (Has(n, "yamcha") || Has(n, "nail") || Has(n, "ginyu") || Has(n, "zarbon") || Has(n, "dodoria")) {
+        st.multBase = 3.5f;
+    } else if (Has(n, "raditz") || Has(n, "nappa")) {
+        st.multBase = 2.5f;
     } else if (Has(n, "satan") || Has(n, "videl")) {
         st.multBase = 1.0f;
     }
@@ -600,7 +598,9 @@ void hook_PlayerStart(void* instance, void* method) {
 
     if (fn_resolve_icall) {
         auto getGO = reinterpret_cast<void*(*)(void*)>(fn_resolve_icall("UnityEngine.Component::get_gameObject"));
+        auto getTr = reinterpret_cast<void*(*)(void*)>(fn_resolve_icall("UnityEngine.Component::get_transform"));
         if (getGO) st.gameObject = getGO(instance);
+        if (getTr) st.transform = getTr(instance);
     }
 
     if (!g_PendingStatsQueue.empty()) {
@@ -613,14 +613,33 @@ void hook_PlayerStart(void* instance, void* method) {
 void (*orig_PlayerHit)(void* instance, void* attackerGO, void* method);
 void hook_PlayerHit(void* instance, void* attackerGO, void* method) {
     g_LastAttackerPlayer = nullptr;
+    bool atacanteCortante = false;
+    float poderAtacante = 1.0f;
+
     if (attackerGO) {
         for (auto& pair : g_Fighters) {
             if (pair.second.gameObject == attackerGO) {
                 g_LastAttackerPlayer = pair.first;
+                atacanteCortante = pair.second.tieneEspadaCortante;
+                poderAtacante = pair.second.multActual;
                 break;
             }
         }
     }
+
+    // Bloquear retroceso físico si el defensor tiene Super Armor (> x2) y el ataque no es cortante
+    if (instance && g_Fighters.count(instance)) {
+        FighterState& def = g_Fighters[instance];
+        bool sa = Read<bool>(instance, Offsets::superArmor);
+        if (sa && !atacanteCortante && def.multActual > poderAtacante * 2.0f && def.transform && fn_resolve_icall) {
+            auto getPos = reinterpret_cast<void(*)(void*, Vector3*)>(fn_resolve_icall("UnityEngine.Transform::get_position_Injected"));
+            if (getPos) {
+                getPos(def.transform, &def.posAncladaSA);
+                def.timerAnularEmpuje = 0.22f; // Congela el empuje durante 13 frames
+            }
+        }
+    }
+
     orig_PlayerHit(instance, attackerGO, method);
 }
 
@@ -672,9 +691,9 @@ void hook_ReduceKi(void* instance, float amount, void* method) {
     float multCosto = 1.0f;
     const std::string& n = st.nombreLower;
 
-    if (Has(n, "base") || Has(n, "mystic") || Has(n, "ultimate") || Has(n, "definitivo")) multCosto = 0.5f;
-    else if (Has(n, "ssg") || Has(n, "god")) multCosto = 0.666f;
-    else if (Has(n, "ssj3")) multCosto = 1.2f;
+    if (Has(n, "base") || Has(n, "ultimate") || Exact(n, "gohanhero3") || Exact(n, "gohanadult3") || Exact(n, "gohanadult5")) multCosto = 0.5f;
+    else if (Exact(n, "gokusw12") || Exact(n, "gokusuper1") || Exact(n, "vegetasw13") || Exact(n, "vegetauisw2")) multCosto = 0.666f;
+    else if (Exact(n, "gokugt3") || Exact(n, "gotenks3") || Exact(n, "gokublack5") || Exact(n, "gokublackxeno3") || Exact(n, "bardockxeno3")) multCosto = 1.2f;
     else if (st.esSuperTrunks) multCosto = 1.4f;
     else if (st.esBills) multCosto = 1.5f;
 
@@ -694,6 +713,15 @@ void hook_Update(void* instance, void* method) {
     bool ultimaBarra = (maxHp > 0.0f && hp <= maxHp * 0.33f);
     bool barraAmarilla = (maxHp > 0.0f && hp <= maxHp * 0.66f);
 
+    // Anular retroceso físico mientras dure el impacto con Super Armor activa
+    if (st.timerAnularEmpuje > 0.0f) {
+        st.timerAnularEmpuje -= dt;
+        if (st.transform && fn_resolve_icall) {
+            auto setPos = reinterpret_cast<void(*)(void*, Vector3*)>(fn_resolve_icall("UnityEngine.Transform::set_position_Injected"));
+            if (setPos) setPos(st.transform, &st.posAncladaSA);
+        }
+    }
+
     if (st.esAndroide || st.esZombie || st.sobrecargaFinal35s) {
         Write<float>(instance, Offsets::ki, maxKi);
     }
@@ -706,9 +734,7 @@ void hook_Update(void* instance, void* method) {
             if (st.etiquetaReloj == "ABSORCION") {
                 st.multBase = 52.0f;
                 st.etiquetaReloj = "";
-            } else if (st.etiquetaReloj == "LIMITE KKx2") {
-                Write<float>(instance, Offsets::health, 0.0f);
-            } else if (st.etiquetaReloj == "LIMITE 35s") {
+            } else if (st.etiquetaReloj == "LIMITE KKx2" || st.etiquetaReloj == "LIMITE 35s") {
                 Write<float>(instance, Offsets::health, 0.0f);
             } else if (st.etiquetaReloj == "SEGURO") {
                 st.etiquetaReloj = "DESGASTE";
@@ -877,6 +903,7 @@ void hook_ModifyHealth(void* instance, float amount, void* method) {
         if (atacanteCortante) {
             Write<bool>(instance, Offsets::superArmor, false);
             Write<bool>(instance, Offsets::guardAbsorbAll, false);
+            def.timerAnularEmpuje = 0.0f;
         }
 
         if (def.sobrecargaFinal35s) {
@@ -921,7 +948,7 @@ void hook_ModifyHealth(void* instance, float amount, void* method) {
         float hp = Read<float>(instance, Offsets::health);
         float maxHp = Read<float>(instance, Offsets::totalHealth);
         bool ultimaBarra = (maxHp > 0.0f && hp <= maxHp * 0.33f);
-        if (ultimaBarra && danoBruto >= 15.0f && !def.sobrecargaFinal35s && !def.esZombie) {
+if (ultimaBarra && danoBruto >= 15.0f && !def.sobrecargaFinal35s && !def.esZombie) {
             auto fnDetransform = reinterpret_cast<void(*)(void*, bool, void*)>(g_Il2CppBase + RVA::Player_Detransform);
             if (fnDetransform) fnDetransform(instance, true, nullptr);
         }
@@ -932,7 +959,6 @@ void hook_ModifyHealth(void* instance, float amount, void* method) {
 
     orig_ModifyHealth(instance, amount, method);
 }
-
 void (*orig_CharacterDied)(void* instance, void* deadGO, void* method);
 void hook_CharacterDied(void* instance, void* deadGO, void* method) {
     if (deadGO) {
@@ -991,7 +1017,8 @@ void hook_TransformCharacter(void* instance, void* characterGO, void* transformN
 
             ConfigurarPersonajePorNombre(st, formName);
 
-            if (Has(st.nombreLower, "ssg") || Has(st.nombreLower, "god")) {
+            if (Exact(st.nombreLower, "gokusw12") || Exact(st.nombreLower, "gokusuper1") ||
+                Exact(st.nombreLower, "vegetasw13") || Exact(st.nombreLower, "vegetauisw2")) {
                 float hp = Read<float>(pair.first, Offsets::health);
                 float maxHp = Read<float>(pair.first, Offsets::totalHealth);
                 if (maxHp > 0.0f) Write<float>(pair.first, Offsets::health, std::min(maxHp, hp + maxHp * 0.15f));
@@ -1012,11 +1039,19 @@ struct UnityRect {
     float x, y, width, height;
 };
 
-using t_GUI_Label = void (*)(UnityRect, void*, void*);
+struct UnityColor {
+    float r, g, b, a;
+};
+
+using t_GUI_DoLabel = void (*)(UnityRect, void*, void*);
+using t_GUI_SetColor = void (*)(UnityColor*);
+using t_GUIContent_Temp = void* (*)(void*);
 using t_Screen_GetWidth = int (*)();
 using t_Screen_GetHeight = int (*)();
 
-static t_GUI_Label fn_GUI_Label = nullptr;
+static t_GUI_DoLabel fn_GUI_DoLabel = nullptr;
+static t_GUI_SetColor fn_GUI_SetColor = nullptr;
+static t_GUIContent_Temp fn_GUIContent_Temp = nullptr;
 static t_Screen_GetWidth fn_Screen_Width = nullptr;
 static t_Screen_GetHeight fn_Screen_Height = nullptr;
 static bool g_GuiResolved = false;
@@ -1026,7 +1061,24 @@ void ResolveUnityGUI() {
     g_GuiResolved = true;
     fn_Screen_Width = reinterpret_cast<t_Screen_GetWidth>(fn_resolve_icall("UnityEngine.Screen::get_width"));
     fn_Screen_Height = reinterpret_cast<t_Screen_GetHeight>(fn_resolve_icall("UnityEngine.Screen::get_height"));
-    fn_GUI_Label = reinterpret_cast<t_GUI_Label>(fn_resolve_icall("UnityEngine.GUI::DoLabel"));
+    fn_GUI_DoLabel = reinterpret_cast<t_GUI_DoLabel>(fn_resolve_icall("UnityEngine.GUI::DoLabel"));
+    fn_GUI_SetColor = reinterpret_cast<t_GUI_SetColor>(fn_resolve_icall("UnityEngine.GUI::set_color_Injected"));
+    fn_GUIContent_Temp = reinterpret_cast<t_GUIContent_Temp>(fn_resolve_icall("UnityEngine.GUIContent::Temp"));
+}
+
+void DibujarTextoHUD(float x, float y, float w, float h, const char* texto, UnityColor color) {
+    if (!fn_GUI_DoLabel || !fn_string_new) return;
+    void* il2cppStr = fn_string_new(texto);
+    if (!il2cppStr) return;
+
+    void* content = fn_GUIContent_Temp ? fn_GUIContent_Temp(il2cppStr) : il2cppStr;
+
+    UnityColor negro = {0.0f, 0.0f, 0.0f, 0.9f};
+    if (fn_GUI_SetColor) fn_GUI_SetColor(&negro);
+    fn_GUI_DoLabel({x + 2.0f, y + 2.0f, w, h}, content, nullptr);
+
+    if (fn_GUI_SetColor) fn_GUI_SetColor(&color);
+    fn_GUI_DoLabel({x, y, w, h}, content, nullptr);
 }
 
 std::string FormatearTiempoMMSS(float segundos) {
@@ -1042,7 +1094,7 @@ void (*orig_BattleOnGUI)(void* instance, void* method);
 void hook_BattleOnGUI(void* instance, void* method) {
     orig_BattleOnGUI(instance, method);
     ResolveUnityGUI();
-    if (!fn_GUI_Label || !fn_string_new) return;
+    if (!fn_GUI_DoLabel || !fn_string_new) return;
 
     int scrW = fn_Screen_Width ? fn_Screen_Width() : 1280;
     int scrH = fn_Screen_Height ? fn_Screen_Height() : 720;
@@ -1057,8 +1109,12 @@ void hook_BattleOnGUI(void* instance, void* method) {
         bool ultimaBarra = (maxHp > 0.0f && hp <= maxHp * 0.33f);
         bool sa = Read<bool>(p, Offsets::superArmor);
 
-        float posX = st.esJugadorHumano ? (scrW * 0.03f) : (scrW * 0.72f);
-        float posY = scrH * 0.16f;
+        float posX = st.esJugadorHumano ? (scrW * 0.03f) : (scrW * 0.68f);
+        float posY = scrH * 0.17f;
+
+        UnityColor colPoder = {0.85f, 0.97f, 1.0f, 1.0f};
+        if (ultimaBarra) colPoder = {1.0f, 0.22f, 0.22f, 1.0f};
+        else if (sa) colPoder = {1.0f, 0.80f, 0.15f, 1.0f};
 
         char bufPoder[64];
         if (st.multActual >= 100.0f) {
@@ -1069,10 +1125,7 @@ void hook_BattleOnGUI(void* instance, void* method) {
                      st.multActual, sa ? " [SA]" : "", ultimaBarra ? " [!]" : "");
         }
 
-        void* strPoder = fn_string_new(bufPoder);
-        if (strPoder) {
-            fn_GUI_Label({posX, posY, 340.0f, 32.0f}, strPoder, nullptr);
-        }
+        DibujarTextoHUD(posX, posY, 360.0f, 32.0f, bufPoder, colPoder);
 
         float tiempoMostrar = 0.0f;
         std::string etiqueta = "";
@@ -1093,16 +1146,12 @@ void hook_BattleOnGUI(void* instance, void* method) {
         if (tiempoMostrar > 0.0f) {
             std::string mmss = FormatearTiempoMMSS(tiempoMostrar);
             char bufReloj[64];
-            snprintf(bufReloj, sizeof(bufReloj), "%s: %s%s",
-                     etiqueta.c_str(), mmss.c_str(), (tiempoMostrar < 15.0f) ? " (!)" : "");
-            void* strReloj = fn_string_new(bufReloj);
-            if (strReloj) {
-                fn_GUI_Label({posX, posY + 22.0f, 340.0f, 32.0f}, strReloj, nullptr);
-            }
+            snprintf(bufReloj, sizeof(bufReloj), "%s: %s", etiqueta.c_str(), mmss.c_str());
+            UnityColor colReloj = (tiempoMostrar < 15.0f) ? UnityColor{1.0f, 0.2f, 0.2f, 1.0f} : UnityColor{1.0f, 1.0f, 1.0f, 1.0f};
+            DibujarTextoHUD(posX, posY + 22.0f, 360.0f, 32.0f, bufReloj, colReloj);
         }
     }
 }
-
 void* MainThread(void*) {
     while (g_Il2CppBase == 0) {
         FILE* fp = fopen("/proc/self/maps", "r");
@@ -1141,7 +1190,7 @@ void* MainThread(void*) {
     InlineHookARM32((void*)(g_Il2CppBase + RVA::Battle_SetStats), (void*)hook_SetStats, (void**)&orig_SetStats);
     InlineHookARM32((void*)(g_Il2CppBase + RVA::Battle_OnGUI), (void*)hook_BattleOnGUI, (void**)&orig_BattleOnGUI);
 
-    LOGI("PW20 Mod v5 inicializado sobre base 0x%x", g_Il2CppBase);
+    LOGI("PW20 Mod v6 inicializado sobre base 0x%x", g_Il2CppBase);
     return nullptr;
 }
 
